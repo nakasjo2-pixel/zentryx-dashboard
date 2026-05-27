@@ -1,0 +1,446 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ AUTH ============
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+}
+
+// ============ GUILD CONFIG ============
+
+model Guild {
+  id        String   @id // Discord guild ID
+  name      String
+  icon      String?
+  locale    String   @default("hu")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  welcomeConfig  WelcomeConfig?
+  ticketConfig   TicketConfig?
+  logConfig      LogConfig?
+  autoRoleConfig AutoRoleConfig?
+  tickets        Ticket[]
+  autoResponders AutoResponder[]
+}
+
+// ============ WELCOME ============
+
+model WelcomeConfig {
+  id        String  @id @default(cuid())
+  guildId   String  @unique
+  guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  enabled   Boolean @default(false)
+  channelId String?
+  message   String  @default("Welcome {user} to {server}! You are member #{memberCount}.")
+}
+
+// ============ TICKETS ============
+
+model TicketConfig {
+  id                  String  @id @default(cuid())
+  guildId             String  @unique
+  guild               Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  enabled             Boolean @default(false)
+  categoryId          String?
+  panelChannelId      String?
+  panelMessageId      String?
+  staffRoleId         String?
+  panelTitle          String  @default("🎫 Support Ticket System")
+  panelDescription    String  @default("Open a support ticket by clicking the button below!\n\nThe staff team will respond soon.")
+  panelButtonText     String  @default("Open Ticket")
+  aiAssistantEnabled  Boolean @default(false)
+  aiAssistantModel    String  @default("gpt-4o-mini")
+  aiInstructions      String? @db.Text
+}
+
+model Ticket {
+  id        String       @id @default(cuid())
+  guildId   String
+  guild     Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  channelId String       @unique
+  openedBy  String
+  closedBy  String?
+  closedAt  DateTime?
+  status    TicketStatus @default(OPEN)
+  createdAt DateTime     @default(now())
+}
+
+enum TicketStatus {
+  OPEN
+  CLOSED
+}
+
+// ============ LOGGING ============
+
+model LogConfig {
+  id           String  @id @default(cuid())
+  guildId      String  @unique
+  guild        Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  enabled      Boolean @default(false)
+  channelId    String?
+  logJoinLeave Boolean @default(true)
+  logTickets   Boolean @default(true)
+}
+
+// ============ AUTO ROLES ============
+
+model AutoRoleConfig {
+  id      String   @id @default(cuid())
+  guildId String   @unique
+  guild   Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  enabled Boolean  @default(false)
+  roleIds String[] @default([])
+}
+
+// ============ MODERATION ============
+
+model Warning {
+  id        String   @id @default(cuid())
+  guildId   String
+  userId    String
+  reason    String
+  issuedBy  String
+  createdAt DateTime @default(now())
+
+  @@index([guildId, userId])
+}
+
+model ModerationConfig {
+  id                  String  @id @default(cuid())
+  guildId             String  @unique
+  enabled             Boolean @default(false)
+  antiSpamEnabled     Boolean @default(false)
+  antiSpamMaxMessages Int     @default(5)
+  antiSpamInterval    Int     @default(5000)
+  antiInviteEnabled   Boolean @default(false)
+  antiMassMention     Boolean @default(false)
+  massMentionLimit    Int     @default(5)
+  muteRoleId          String?
+}
+
+// ============ LEVELING ============
+
+model LevelConfig {
+  id              String  @id @default(cuid())
+  guildId         String  @unique
+  enabled         Boolean @default(false)
+  xpPerMessage    Int     @default(15)
+  xpCooldown      Int     @default(60000)
+  levelUpChannel  String?
+  levelUpMessage  String  @default("🎉 {user} leveled up to **Level {level}**!")
+}
+
+model UserLevel {
+  id        String   @id @default(cuid())
+  guildId   String
+  userId    String
+  xp        Int      @default(0)
+  level     Int      @default(0)
+  messages  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([guildId, level])
+}
+
+model LevelReward {
+  id      String @id @default(cuid())
+  guildId String
+  level   Int
+  roleId  String
+
+  @@unique([guildId, level])
+}
+
+// ============ REACTION ROLES ============
+
+model ReactionRole {
+  id        String @id @default(cuid())
+  guildId   String
+  messageId String
+  channelId String
+  emoji     String
+  roleId    String
+
+  @@unique([messageId, emoji])
+  @@index([guildId])
+}
+
+// ============ GIVEAWAYS ============
+
+model Giveaway {
+  id          String    @id @default(cuid())
+  guildId     String
+  channelId   String
+  messageId   String?
+  prize       String
+  winners     Int       @default(1)
+  endsAt      DateTime
+  ended       Boolean   @default(false)
+  hostedBy    String
+  entries     String[]  @default([])
+  createdAt   DateTime  @default(now())
+
+  @@index([guildId])
+}
+
+// ============ STARBOARD ============
+
+model StarboardConfig {
+  id             String @id @default(cuid())
+  guildId        String @unique
+  enabled        Boolean @default(false)
+  channelId      String?
+  threshold      Int     @default(3)
+  emoji          String  @default("⭐")
+}
+
+model StarboardEntry {
+  id              String @id @default(cuid())
+  guildId         String
+  originalMsgId   String @unique
+  starboardMsgId  String?
+  channelId       String
+  authorId        String
+  stars           Int    @default(0)
+
+  @@index([guildId])
+}
+
+// ============ SCHEDULED MESSAGES ============
+
+model ScheduledMessage {
+  id        String   @id @default(cuid())
+  guildId   String
+  channelId String
+  content   String   @db.Text
+  cron      String
+  enabled   Boolean  @default(true)
+  lastRun   DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([guildId])
+}
+
+// ============ CUSTOM COMMANDS ============
+
+model CustomCommand {
+  id        String @id @default(cuid())
+  guildId   String
+  trigger   String
+  response  String @db.Text
+  createdBy String
+
+  @@unique([guildId, trigger])
+}
+
+// ============ SUGGESTIONS ============
+
+model SuggestionConfig {
+  id        String  @id @default(cuid())
+  guildId   String  @unique
+  enabled   Boolean @default(false)
+  channelId String?
+}
+
+model Suggestion {
+  id         String   @id @default(cuid())
+  guildId    String
+  messageId  String   @unique
+  authorId   String
+  content    String   @db.Text
+  upvotes    Int      @default(0)
+  downvotes  Int      @default(0)
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+
+  @@index([guildId])
+}
+
+// ============ TEMP VOICE ============
+
+model TempVoiceConfig {
+  id              String  @id @default(cuid())
+  guildId         String  @unique
+  enabled         Boolean @default(false)
+  creatorChannelId String?
+  categoryId      String?
+}
+
+model TempVoiceChannel {
+  id        String @id @default(cuid())
+  guildId   String
+  channelId String @unique
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  @@index([guildId])
+}
+
+// ============ BIRTHDAY ============
+
+model BirthdayConfig {
+  id        String  @id @default(cuid())
+  guildId   String  @unique
+  enabled   Boolean @default(false)
+  channelId String?
+  roleId    String?
+  message   String  @default("🎂 Boldog születésnapot, {user}! 🎉")
+}
+
+model Birthday {
+  id      String @id @default(cuid())
+  guildId String
+  userId  String
+  day     Int
+  month   Int
+
+  @@unique([guildId, userId])
+}
+
+// ============ VERIFICATION ============
+
+model VerificationConfig {
+  id             String  @id @default(cuid())
+  guildId        String  @unique
+  enabled        Boolean @default(false)
+  roleId         String?
+  channelId      String?
+  message        String  @default("Kattints a gombra a szerverre való belépéshez!")
+  panelMessageId String?
+}
+
+// ============ ANTI-RAID ============
+
+model AntiRaidConfig {
+  id              String  @id @default(cuid())
+  guildId         String  @unique
+  enabled         Boolean @default(false)
+  joinThreshold   Int     @default(10)
+  joinInterval    Int     @default(10000)
+  action          String  @default("lockdown")
+  notifyChannelId String?
+}
+
+// ============ TWITCH/YT NOTIFICATIONS ============
+
+model StreamNotification {
+  id         String  @id @default(cuid())
+  guildId    String
+  platform   String
+  streamerId String
+  channelId  String
+  message    String  @default("{streamer} is now live! {url}")
+  lastNotified DateTime?
+
+  @@unique([guildId, platform, streamerId])
+  @@index([guildId])
+}
+
+// ============ EMBED TEMPLATES ============
+
+model EmbedTemplate {
+  id          String @id @default(cuid())
+  guildId     String
+  name        String
+  title       String?
+  description String? @db.Text
+  color       String?
+  footer      String?
+  thumbnail   String?
+  image       String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  @@unique([guildId, name])
+  @@index([guildId])
+}
+
+// ============ AUDIT LOG ============
+
+model AuditEntry {
+  id        String   @id @default(cuid())
+  guildId   String
+  userId    String
+  action    String
+  details   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([guildId, createdAt])
+}
+
+// ============ AUTO RESPONDER ============
+
+model AutoResponder {
+  id         String   @id @default(cuid())
+  guildId    String
+  guild      Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  trigger    String
+  response   String   @db.Text
+  matchType  String   @default("contains")
+  ignoreCase Boolean  @default(true)
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([guildId, enabled])
+}
+
+// ============ SUBSCRIPTIONS ============
+
+model Subscription {
+  id                   String   @id @default(cuid())
+  guildId              String   @unique
+  stripeCustomerId     String?
+  stripeSubscriptionId String?  @unique
+  stripePriceId        String?
+  plan                 String   @default("free")
+  status               String   @default("active")
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
